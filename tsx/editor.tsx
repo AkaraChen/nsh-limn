@@ -2,13 +2,12 @@
 //
 // One decision, made once per engine before anything is colored: the Rust
 // module ("nsh-limn", limn-hl from crates.io) when this host registered it,
-// else npm limn-hl in TSX
-// (its published dist, vendored unchanged in ./vendor by scripts/vendor-limn-hl.sh). Both are limn-hl 0.3.1 from one upstream and give
+// else limn-hl's TSX source (the nshm "limn-hl", github:AkaraChen/limn). Both are limn-hl 0.3.1 from one upstream and give
 // the same tokens (UTF-16 offsets, TokenKind numbers), so the same colors.
 import { computed, signal, type Accessor } from "nsh";
 import type { EditorDecoration, EditorToken } from "nsh/base";
-import { tokenize as tokenizeTs, type Token } from "./vendor/limn-hl/index.js";
-import { all } from "./vendor/limn-hl/lang.js";
+import { tokenize as tokenizeTs, type Token } from "limn-hl";
+import { all } from "limn-hl/lang";
 
 export type LimnEngine = "rust" | "tsx";
 type Tokenize = (code: string, language: string) => readonly Token[];

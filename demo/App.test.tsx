@@ -1,8 +1,8 @@
 // `nsh test` builds a headless runner with nsh-limn linked: the Rust engine.
 import { expect, open, test } from "nsh/test";
 import { Limn } from "nsh-limn";
-import { tokenize } from "../tsx/vendor/limn-hl/index.js";
-import { all } from "../tsx/vendor/limn-hl/lang.js";
+import { tokenize } from "limn-hl";
+import { all } from "limn-hl/lang";
 import { limnEngine } from "nsh-limn/editor";
 import { RUST, TS } from "./sample";
 
@@ -10,7 +10,7 @@ test("the Rust module is linked, so the engine is rust", async () => {
   expect(await limnEngine()).toBe("rust");
 });
 
-test("Rust Limn.tokenize equals npm limn-hl tokenize (same colors either engine)", () => {
+test("Rust Limn.tokenize equals TSX limn-hl tokenize (same colors either engine)", () => {
   const reg = all();
   for (const [code, lang] of [[RUST, "rs"], [TS, "ts"], ['let s = "中文😀"; // é\n/* 多行\n注释 */', "rs"]]) {
     const ts = tokenize(code, reg.lookup(lang), reg).map((t) => ({ start: t.start, end: t.end, kind: t.kind }));

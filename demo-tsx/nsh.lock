@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "limn-hl",
+      "version": "0.3.1+nsh.1",
+      "source": "git+https://github.com/AkaraChen/limn",
+      "commit": "fd1406b171031fc8b1d08dd2727950dff302bd4e",
+      "dir": "github.com/AkaraChen/limn/0.3.1+nsh.1",
+      "exports": {
+        "limn-hl": "js/src/index.ts",
+        "limn-hl/cursor": "js/src/cursor.ts",
+        "limn-hl/detect": "js/src/detect.ts",
+        "limn-hl/lang": "js/src/lang.ts",
+        "limn-hl/render": "js/src/render/index.ts",
+        "limn-hl/theme": "js/src/theme.ts"
+      }
+    }
+  ]
+}

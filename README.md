@@ -2,10 +2,10 @@
 
 Syntax highlighting for [Native Shell](https://nsh.dev) apps, from [limn](https://github.com/ekesti/limn).
 
-`limn-nshm` is a thin, non-forked wrapper around [`limn-hl`](https://crates.io/crates/limn-hl) `0.3.1` (Rust) and [`limn-hl`](https://www.npmjs.com/package/limn-hl) `0.3.1` (npm, same upstream, same `TokenKind`). No upstream source is copied or modified.
+`limn-nshm` is a thin wrapper around limn-hl `0.3.1`: the [crate](https://crates.io/crates/limn-hl) for Rust, and limn's own TSX source for the fallback (same upstream, same `TokenKind`). No upstream source is copied into this repository or modified.
 
 - **Rust engine** (default): a native `nsh-limn` module that gives the `Editor` its per-line decorations and exposes tokenizing to TSX.
-- **TSX fallback**: the upstream engine vendored from npm, so the module still highlights on hosts without a native module, including the web runtime.
+- **TSX fallback**: limn-hl's TSX engine, taken as an nshm dependency (see below), so the module still highlights on hosts without a native module, including the web runtime.
 
 Both engines agree: 209 of 209 test inputs tokenize to identical spans, and the web demo's code area is pixel-identical.
 
@@ -28,7 +28,15 @@ import { Limn } from "nsh-limn/editor"
 
 ## Which engine runs
 
-The decision is made once, at startup, and never re-done: if the host registered the `nsh-limn` native module, everything goes through Rust; otherwise everything goes through the vendored TSX engine. Until the decision resolves, editors render plain text, so nothing is highlighted twice or re-highlighted by a different engine.
+The decision is made once, at startup, and never re-done: if the host registered the `nsh-limn` native module, everything goes through Rust; otherwise everything goes through the TSX engine. Until the decision resolves, editors render plain text, so nothing is highlighted twice or re-highlighted by a different engine.
+
+## Where the TSX engine comes from
+
+`nsh.json` declares `"limn-hl": { "github": "AkaraChen/limn", "version": "^0.3" }`. `nsh add` / `nsh upgrade` install it like any TSX nshm and the app bundles limn's `js/src` from it: no npm, no `node_modules`, nothing copied here.
+
+It comes from the fork `AkaraChen/limn`, tag `v0.3.1+nsh.1`, which is upstream `v0.3.1` plus one file, a root `nsh.json` exporting `limn-hl`, `limn-hl/lang`, `limn-hl/detect`, `limn-hl/theme`, `limn-hl/cursor` and `limn-hl/render` from `js/src`. Upstream `v0.3.1` has no root `nsh.json`, so `nsh` rejects it ("not an nshm: it has neither nsh.json nor Cargo.toml"), and `nsh add` runs no npm install for an nshm, so the npm package cannot be used either.
+
+Once upstream ships that `nsh.json` in a release, change `"github"` to `"ekesti/limn"` (in `nsh.json` and in `demo-tsx/nsh.json`), run `nsh upgrade`, and the fork is no longer needed.
 
 ## Measurements
 
@@ -53,7 +61,6 @@ On the web runtime the module finds out whether it was loaded as a native module
 
 - `src/lib.rs` — the native module and the Editor highlighter.
 - `tsx/editor.tsx` — the `Limn` class, the engine decision, the fallback.
-- `tsx/vendor/limn-hl/` — npm `limn-hl` `0.3.1` dist, unchanged; `scripts/vendor-limn-hl.sh` re-downloads it and refuses a different tarball.
 - `demo/`, `demo-tsx/` — apps on the Rust engine and on the TSX engine; `nsh test` in each.
 - `examples/line_tokens.rs` — tokenizing from plain Rust.
 - `spike/` — the benchmarks and the report from the spike.

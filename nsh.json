@@ -2,5 +2,8 @@
   "nsh": ">=0.6",
   "exports": {
     "nsh-limn/editor": "tsx/editor.tsx"
+  },
+  "dependencies": {
+    "limn-hl": { "github": "AkaraChen/limn", "version": "^0.3" }
   }
 }

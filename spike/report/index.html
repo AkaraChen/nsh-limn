@@ -29,7 +29,7 @@
 
 <div class="box">
 <b>一句话结论：值得做成正式 nshm，真机（Linux GTK 宿主）与 web 运行时都能用。</b><br>
-<b>核心行数：Rust 80 行 / TSX 58 行</b>（<code>scc --by-file src/lib.rs tsx/editor.tsx</code> 的 Code 列，不含空行、注释、测试、vendored 的 npm 产物与 nsh.json）。<br>
+<b>核心行数：Rust 80 行 / TSX 58 行</b>（<code>scc --by-file src/lib.rs tsx/editor.tsx</code> 的 Code 列，不含空行、注释、测试与 nsh.json）。<br>
 ① <code>limn-hl</code> 0.3.1 在 <code>wasm32-unknown-unknown</code> 上 9 种 feature 组合全部编过，0 个 import，在 V8 里实跑；nshm crate 本身（带 nsh-core/nsh-base）也编过，web 包实跑并着色。<br>
 ② Editor 用 Rust 原生 <code>EditorHighlighter</code>，每次击键全量重跑：5000 行 2.3 ms（含切行与映射），<span class="ok">可接受</span>。TSX 兜底在 NSH 的 QuickJS 里，5000 行每次击键约 115 ms，<span class="bad">不可接受</span>（500 行约 11.5 ms 尚可），需要防抖 + 视口分块。<br>
 ③ 兜底只判定一次：宿主有没有注册 <code>nsh-limn</code> 原生模块。判定完成前保持纯文本，绝不两路都着色。实测两个引擎的 token 在 209/209 个输入上完全相同，web 上两路渲染的代码区<b>逐像素一致</b>（0 个像素不同）。<br>
@@ -101,7 +101,7 @@ rustc 1.102.0-nightly (75a3786af 2026-11-30)</pre>
 <tr><td>Rust → wasm32，在 V8 里跑（含拷进线性内存）</td><td class="n">68 µs</td><td class="n">0.87 ms</td><td class="n">66 µs</td><td class="n">0.93 ms</td></tr>
 <tr><td>TS 对照：npm limn-hl，Node（V8）</td><td class="n">0.25 ms</td><td class="n">2.66 ms</td><td class="n">0.25 ms</td><td class="n">2.99 ms</td></tr>
 <tr><td>TS 对照：npm limn-hl，Bun（JSC）</td><td class="n">0.17 ms</td><td class="n">2.04 ms</td><td class="n">0.17 ms</td><td class="n">2.51 ms</td></tr>
-<tr><td><b>NSH 里的 TSX 引擎</b>（QuickJS 跑 vendored npm limn-hl）</td><td class="n">10.1 ms</td><td class="n"><b>99.7 ms</b></td><td class="n">10.2 ms</td><td class="n"><b>102.7 ms</b></td></tr>
+<tr><td><b>NSH 里的 TSX 引擎</b>（QuickJS 跑 npm limn-hl 的发布物；drop-vendor 后改为 limn 的 TSX 源码，复测 500.rs 9.5 ms / 5000.rs 87.3 ms / 500.ts 9.0 ms / 5000.ts 92.5 ms）</td><td class="n">10.1 ms</td><td class="n"><b>99.7 ms</b></td><td class="n">10.2 ms</td><td class="n"><b>102.7 ms</b></td></tr>
 <tr><td>NSH 里经 JS 调 Rust 模块 <code>Limn.tokenize</code>（大部分时间花在把 token 对象搬过 JS 边界）</td><td class="n">1.95 ms</td><td class="n">23.4 ms</td><td class="n">2.16 ms</td><td class="n">23.9 ms</td></tr>
 <tr><td>NSH 里 <code>toDecorations</code>（token → EditorDecoration[]，两种引擎都要走）</td><td class="n">1.5 ms</td><td class="n">15.7 ms</td><td class="n">1.3 ms</td><td class="n">13.9 ms</td></tr>
 </table>
@@ -280,7 +280,7 @@ spike/bench/corpus/5000.ts: line_tokens median 2321.8 µs  p95 2606.4 µs  min 2
 src/lib.rs        Lines 102  Blanks 9  Comments 13  Code 80
 tsx/editor.tsx    Lines  87  Blanks 8  Comments 21  Code 58
 # 交叉验证（grep，去掉空行和 // 注释）：grep -cvE '^\s*$|^\s*//' src/lib.rs  → 80</pre>
-<p>不计入的：测试（<code>demo*/</code>*.test.tsx）、示例（<code>examples/line_tokens.rs</code>）、<code>nsh.json</code>、<code>Cargo.toml</code>、NSH 生成的 <code>.d.ts</code>、vendored 的 npm 产物 <code>tsx/vendor/limn-hl/</code>（上游发布物原样拷贝，由脚本生成）、spike 的 probe/bench。</p>
+<p>不计入的：测试（<code>demo*/</code>*.test.tsx）、示例（<code>examples/line_tokens.rs</code>）、<code>nsh.json</code>、<code>Cargo.toml</code>、NSH 生成的 <code>.d.ts</code>、spike 的 probe/bench。limn-hl 的 TSX 引擎不在本仓库里，作为 nshm 依赖从 <code>github:AkaraChen/limn</code> 安装。</p>
 <table>
 <tr><th>块</th><th class="n">行</th><th>必须存在？</th><th>limn-hl 已能做、却被重复写了？</th></tr>
 <tr><td colspan="4"><b>Rust <code>src/lib.rs</code></b></td></tr>
@@ -308,7 +308,7 @@ tsx/editor.tsx    Lines  87  Blanks 8  Comments 21  Code 58
   nsh.json            { "nsh": "&gt;=0.6", "exports": { "nsh-limn/editor": "tsx/editor.tsx" } }
   src/lib.rs          Rust 核心（80 行）：Limn 模块 + LimnHighlighter
   tsx/editor.tsx      TSX 入口（58 行）：引擎判定、decorations、useLimnEditor
-  tsx/vendor/limn-hl/ npm limn-hl@0.3.1 的 dist 原样拷贝（832 KB，由 scripts/vendor-limn-hl.sh 下载并校验 integrity）
+  （TSX 引擎）     nsh.json 依赖 "limn-hl": { "github": "AkaraChen/limn", "version": "^0.3" }，tag v0.3.1+nsh.1
   rust-toolchain.toml 1.97.1 + wasm32
   demo/               依赖 nsh-limn 的 app（Rust 引擎）+ 测试 + perf 测试 + Builtin.tsx 对照组
   demo-tsx/           同一份 UI，但不依赖 crate（TSX 引擎）+ 测试 + perf 测试
@@ -335,9 +335,9 @@ installed  ✓ 1 test: 1 passed               （Git 安装到 ~/.nsh/nshms 后�
 <h2>6. 做下去的真实成本</h2>
 <h3>6.1 新增文件与依赖</h3>
 <ul>
-<li><b>独立仓库</b> <code>nsh-limn</code>（因为 <code>nsh add</code> 不支持子目录）：<code>Cargo.toml</code>、<code>nsh.json</code>、<code>src/lib.rs</code>、<code>tsx/editor.tsx</code>、<code>tsx/vendor/limn-hl/</code>（832 KB 的 npm 发布物）、<code>scripts/vendor-limn-hl.sh</code>、demo + 测试、CI（照 gpu-lexer：fmt/clippy、wasm32 构建、用 nightly nsh 跑 <code>nsh check</code>/<code>nsh test</code>，再加 parity 测试）。</li>
-<li>依赖：crates.io <code>limn-hl =0.3.1</code>、<code>nsh-core</code>/<code>nsh-base</code> 0.6；npm <code>limn-hl@0.3.1</code>（vendored）。不移植任何上游源码。</li>
-<li>体积：nsh.wasm 增加约 1.2 MB（6.8 → 8.0 MB，未压缩，含 NSH 的胶水代码）；TSX 包里的 vendored 引擎在 bundle 里约 250 KB js。</li>
+<li><b>独立仓库</b> <code>nsh-limn</code>（因为 <code>nsh add</code> 不支持子目录）：<code>Cargo.toml</code>、<code>nsh.json</code>、<code>src/lib.rs</code>、<code>tsx/editor.tsx</code>、demo + 测试、CI（照 gpu-lexer：fmt/clippy、wasm32 构建、用 nightly nsh 跑 <code>nsh check</code>/<code>nsh test</code>，再加 parity 测试）。</li>
+<li>依赖：crates.io <code>limn-hl =0.3.1</code>、<code>nsh-core</code>/<code>nsh-base</code> 0.6；TSX 侧是 nshm 依赖 <code>github:AkaraChen/limn</code>（tag <code>v0.3.1+nsh.1</code> = 上游 v0.3.1 + 根目录一个 <code>nsh.json</code>）。不移植任何上游源码。</li>
+<li>体积：nsh.wasm 增加约 1.2 MB（6.8 → 8.0 MB，未压缩，含 NSH 的胶水代码）；TSX 引擎在 bundle 里约 250 KB js（demo-tsx 的 App.tsx bundle 512,953 B → 520,520 B，换成源码后 +7.5 KB）。</li>
 <li>正式版还缺：TSX 引擎的防抖（约 6 行）；注册 NSH 不认识名字的语言（约 10 行）；TextView 的 code block 渲染（gpu-lexer 有，limn 原型没做，估计 30–40 行，可以复用 <code>EDITOR_TOKENS</code>）。做完这些，TSX 估计 100 行出头，所以要把 text-view 单独做成一个 export 文件，不要堆进 editor.tsx。</li>
 </ul>
 <h3>6.2 需要上游配合的（只提 issue，不 fork、不提 PR）</h3>
@@ -352,9 +352,9 @@ installed  ✓ 1 test: 1 passed               （Git 安装到 ~/.nsh/nshms 后�
 </table>
 <h3>6.3 没有上游配合时的维护费（估算）</h3>
 <ul>
-<li>每次 limn 发版：改两处 pin（Cargo 的 <code>=x.y.z</code>、vendor 脚本里的版本和 integrity），重新 vendor，跑 parity（自动化，约 1 分钟）和 <code>nsh test</code>。如果新增了 TokenKind，要同时改 Rust 与 TS 两份映射表（parity 测试只覆盖 token，不覆盖映射，需要再补一个映射一致性测试）。估计每次 <b>0.5 天</b>以内。</li>
+<li>每次 limn 发版：改两处 pin（Cargo 的 <code>=x.y.z</code>；fork 上在新 tag 上补 <code>nsh.json</code> 并打 <code>vX.Y.Z+nsh.1</code>，上游自带 <code>nsh.json</code> 后改回 <code>ekesti/limn</code> 即可省掉），跑 parity（自动化，约 1 分钟）和 <code>nsh test</code>。如果新增了 TokenKind，要同时改 Rust 与 TS 两份映射表（parity 测试只覆盖 token，不覆盖映射，需要再补一个映射一致性测试）。估计每次 <b>0.5 天</b>以内。</li>
 <li>每次 NSH 升级（0.7.x 已经发布，本 spike 用的是 0.6 nightly）：复查 <code>#[module]</code>/<code>#[native_module]</code>/<code>EditorHighlighter</code> 签名，以及 web 的 realm 内部对象。估计每次 <b>0.5–1 天</b>，风险集中在 realm 那一处。</li>
-<li>不需要 fork limn。所有 limn 功能都直接用 crates.io / npm 的发布物。</li>
+<li>Rust 侧直接用 crates.io 的发布物。TSX 侧目前用 fork <code>AkaraChen/limn</code>，只多一个根 <code>nsh.json</code>（上游 v0.3.1 没有它，<code>nsh</code> 认不出它是 nshm；<code>nsh add</code> 也不跑 npm install）。上游加上这个文件后就不需要 fork。</li>
 </ul>
 
 <h2>7. 值不值得做成正式 nshm</h2>
