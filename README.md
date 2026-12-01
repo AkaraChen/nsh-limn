@@ -7,7 +7,7 @@ Syntax highlighting for [Native Shell](https://nsh.dev) apps, from [limn](https:
 - **Rust engine** (default): a native `nsh-limn` module that gives the `Editor` its per-line decorations and exposes tokenizing to TSX.
 - **TSX fallback**: limn-hl's TSX engine, taken as an nshm dependency (see below), so the module still highlights on hosts without a native module, including the web runtime.
 
-Both engines agree: 209 of 209 test inputs tokenize to identical spans, and the web demo's code area is pixel-identical.
+Both engines agree: in the spike, 209 of 209 test inputs tokenized to identical spans and the web demo's code area was pixel-identical; `examples/demo`'s tests keep checking that Rust `Limn.tokenize` equals the TSX `tokenize`.
 
 ## Installation
 
@@ -36,11 +36,11 @@ The decision is made once, at startup, and never re-done: if the host registered
 
 It comes from the fork `AkaraChen/limn`, tag `v0.3.1+nsh.1`, which is upstream `v0.3.1` plus one file, a root `nsh.json` exporting `limn-hl`, `limn-hl/lang`, `limn-hl/detect`, `limn-hl/theme`, `limn-hl/cursor` and `limn-hl/render` from `js/src`. Upstream `v0.3.1` has no root `nsh.json`, so `nsh` rejects it ("not an nshm: it has neither nsh.json nor Cargo.toml"), and `nsh add` runs no npm install for an nshm, so the npm package cannot be used either.
 
-Once upstream ships that `nsh.json` in a release, change `"github"` to `"ekesti/limn"` (in `nsh.json` and in `demo-tsx/nsh.json`), run `nsh upgrade`, and the fork is no longer needed.
+Once upstream ships that `nsh.json` in a release, change `"github"` to `"ekesti/limn"` (in `nsh.json` and in `examples/demo-tsx/nsh.json`), run `nsh upgrade`, and the fork is no longer needed.
 
 ## Measurements
 
-Measured on the Linux host (AMD EPYC 9645) with limn's own sources as the corpus, 2026-12.
+Measured during the spike on the Linux host (AMD EPYC 9645) with limn's own sources as the corpus, 2026-12. The benchmarks are not kept in this repository.
 
 | | |
 |---|---|
@@ -61,9 +61,7 @@ On the web runtime the module finds out whether it was loaded as a native module
 
 - `src/lib.rs` — the native module and the Editor highlighter.
 - `tsx/editor.tsx` — the `Limn` class, the engine decision, the fallback.
-- `demo/`, `demo-tsx/` — apps on the Rust engine and on the TSX engine; `nsh test` in each.
-- `examples/line_tokens.rs` — tokenizing from plain Rust.
-- `spike/` — the benchmarks and the report from the spike.
+- `examples/demo/`, `examples/demo-tsx/` — apps on the Rust engine and on the TSX engine; `nsh test` in each.
 
 ## License
 

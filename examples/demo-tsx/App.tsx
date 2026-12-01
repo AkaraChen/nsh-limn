@@ -1,7 +1,7 @@
 // limn nshm demo: two Editors colored by limn (this app links no Rust: the TSX engine).
 import { mount, signal, Text, View } from "nsh";
 import { Editor } from "nsh/base";
-import { limnEngine, useLimnDecorations, useLimnEditor } from "../tsx/editor";
+import { limnEngine, useLimnDecorations, useLimnEditor } from "../../tsx/editor";
 import { GO, RUST, TS } from "./sample";
 
 export function Demo() {

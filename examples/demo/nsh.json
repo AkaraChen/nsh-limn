@@ -5,7 +5,7 @@
   "build": 1,
   "dependencies": {
     "nsh-limn": {
-      "path": ".."
+      "path": "../.."
     }
   }
 }

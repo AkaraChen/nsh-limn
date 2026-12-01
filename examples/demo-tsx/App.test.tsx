@@ -1,7 +1,7 @@
 // A TSX-only app: its runner has no nsh-limn module, so the engine is tsx,
 // and the colors must be the ones demo/App.test.tsx sees with the Rust engine.
 import { expect, open, test } from "nsh/test";
-import { limnEngine } from "../tsx/editor";
+import { limnEngine } from "../../tsx/editor";
 
 test("no Rust module here, so the engine is tsx", async () => {
   expect(await limnEngine()).toBe("tsx");

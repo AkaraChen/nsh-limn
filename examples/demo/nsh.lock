@@ -19,7 +19,7 @@
     {
       "name": "nsh-limn",
       "version": "0.0.1",
-      "path": "..",
+      "path": "../..",
       "module": "nsh-limn",
       "exports": {
         "nsh-limn/editor": "tsx/editor.tsx"
