@@ -1,0 +1,14 @@
+cold first tokenize (grammar decode, rs): 0.965 ms
+== ../corpus/500.rs: 4010 tokens
+  tokenize                  min 147.0 µs  median 170.7 µs  p95 382.5 µs (n=2000)
+  tokenize + splitLines     min 215.4 µs  median 266.3 µs  p95 822.0 µs (n=2000)
+== ../corpus/5000.rs: 38219 tokens
+  tokenize                  min 1681.2 µs  median 2038.0 µs  p95 3908.8 µs (n=200)
+  tokenize + splitLines     min 2526.0 µs  median 3567.7 µs  p95 5318.6 µs (n=200)
+== ../corpus/500.ts: 4202 tokens
+  tokenize                  min 146.4 µs  median 171.7 µs  p95 385.1 µs (n=2000)
+  tokenize + splitLines     min 221.7 µs  median 281.8 µs  p95 886.4 µs (n=2000)
+== ../corpus/5000.ts: 42621 tokens
+  tokenize                  min 1871.5 µs  median 2508.5 µs  p95 5125.0 µs (n=200)
+  tokenize + splitLines     min 2756.8 µs  median 4299.7 µs  p95 7085.5 µs (n=200)
+1.4.3

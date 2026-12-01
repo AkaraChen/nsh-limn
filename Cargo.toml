@@ -1,0 +1,27 @@
+[package]
+name = "nsh-limn"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+description = "limn (limn-hl) syntax highlighting for Native Shell: Editor highlighter and token module for Rust and TSX (spike)"
+license = "MIT"
+repository = "https://github.com/AkaraChen/limn-nshm"
+keywords = ["nshm", "syntax-highlighting", "nsh", "limn"]
+publish = false
+include = ["/src/**", "/tsx/**", "/nsh.json", "/README.md"]
+
+[workspace]
+
+[features]
+default = ["nsh"]
+# The Native Shell module: TSX's `Limn`, the Editor highlighter.
+nsh = ["dep:nsh-core", "dep:nsh-base"]
+
+[dependencies]
+# Only from crates.io: no upstream source is copied into this crate.
+limn = { package = "limn-hl", version = "=0.3.1", default-features = false, features = ["all-langs"] }
+nsh-core = { version = "0.6", optional = true }
+nsh-base = { version = "0.6", optional = true, default-features = false, features = ["editor"] }
+
+[lints.rust]
+unsafe_code = "forbid"

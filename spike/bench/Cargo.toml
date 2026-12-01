@@ -1,0 +1,14 @@
+[package]
+name = "limn-nshm-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+limn = { package = "limn-hl", version = "=0.3.1" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

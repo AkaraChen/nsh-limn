@@ -1,0 +1,6 @@
+# The repo root pins `nightly` (for upstream's own tooling). nshm builds on the
+# same stable toolchain NSH apps use, with the web runtime's target.
+[toolchain]
+channel = "1.97.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

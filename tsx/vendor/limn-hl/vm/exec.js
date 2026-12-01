@@ -1,0 +1,228 @@
+import {
+  Cursor,
+  emitCommentWithTodo,
+  hasCallParen,
+  isDigit,
+  scanNumber
+} from "../cursor.js";
+import { TokenKind } from "../token.js";
+import {
+  CF_BLOCK,
+  CF_EMIT_TODO,
+  CF_NESTED,
+  execRes,
+  hasMask,
+  HDR_AT_LINE_START,
+  HDR_PREV_INVERT,
+  HDR_PREV_MASK,
+  isWordSpace,
+  LF_CASE_INSENSITIVE,
+  LF_HAS_NEXT_MASK,
+  LF_REQUIRE_SPACE_AFTER,
+  lookupWordTransSpan,
+  matchPrefixFold,
+  NF_DOT_LEADING,
+  OP_COMMENT,
+  OP_LIT,
+  OP_NUMBER,
+  OP_PAT,
+  OP_QUOTED,
+  OP_WORD,
+  isBangMacroAt,
+  skipHSpace,
+  TR_STAY,
+  WC_BEFORE_TABLE,
+  WC_ON_FALLBACK,
+  WC_ON_TABLE_HIT,
+  WF_BANG_MACRO,
+  WF_CALL_PAREN,
+  WF_REQUIRE_TABLE_HIT
+} from "./format.js";
+import { execPatMatch, runPat } from "./pat.js";
+import { execQuoted } from "./quoted.js";
+export function matchWordChecks(src, pos, end, checks, when, cm) {
+  const n = src.length;
+  let p = -1;
+  for (let i = 0;i < checks.length; i++) {
+    const chk = checks[i];
+    if (chk.when !== when)
+      continue;
+    if (p < 0)
+      p = skipHSpace(src, end);
+    if (p >= n || !hasMask(chk.guard, src.charCodeAt(p)))
+      continue;
+    if (chk.skipTable >= 0 && cm.tables[chk.skipTable].lookupSpan(src, pos, end) !== TokenKind.Plain) {
+      continue;
+    }
+    if (execPatMatch(src, p, cm, chk.patOff))
+      return chk.kind;
+  }
+  return -1;
+}
+export function execRule(src, pos, lineStart, r, cm, e) {
+  const n = src.length;
+  const hdr = r.hdr;
+  if (hdr & HDR_AT_LINE_START && !lineStart)
+    return false;
+  if (hdr & HDR_PREV_MASK && pos > 0) {
+    const hit = hasMask(r.prevMask, src.charCodeAt(pos - 1));
+    if ((hdr & HDR_PREV_INVERT) !== 0 === hit)
+      return false;
+  }
+  switch (r.op) {
+    case OP_LIT: {
+      const fold = (r.sub8 & LF_CASE_INSENSITIVE) !== 0;
+      const reqSpace = (r.sub8 & LF_REQUIRE_SPACE_AFTER) !== 0;
+      const hasNext = (r.sub8 & LF_HAS_NEXT_MASK) !== 0;
+      for (let i = 0;i < r.lits.length; i++) {
+        const lit = r.lits[i];
+        const ok = fold ? matchPrefixFold(src, pos, r.litsLower[i]) : src.startsWith(lit, pos);
+        if (!ok)
+          continue;
+        const end = pos + lit.length;
+        if (reqSpace && end < n && !isWordSpace(src.charCodeAt(end)))
+          continue;
+        if (hasNext && (end >= n || !hasMask(r.nextMask, src.charCodeAt(end))))
+          continue;
+        if (r.emit !== TokenKind.Plain)
+          e.emit(pos, end, r.emit);
+        execRes.end = end;
+        execRes.tr = r.trans;
+        return true;
+      }
+      return false;
+    }
+    case OP_WORD: {
+      const sub = r.sub8;
+      let end = pos + 1;
+      const cont = r.contMask;
+      while (end < n && hasMask(cont, src.charCodeAt(end)))
+        end++;
+      let tr = r.trans;
+      if (r.checks.length > 0) {
+        const ck = matchWordChecks(src, pos, end, r.checks, WC_BEFORE_TABLE, cm);
+        if (ck >= 0) {
+          if (ck !== TokenKind.Plain)
+            e.emit(pos, end, ck);
+          execRes.end = end;
+          execRes.tr = tr;
+          return true;
+        }
+      }
+      if (r.tableIdx >= 0) {
+        const k = cm.tables[r.tableIdx].lookupSpan(src, pos, end);
+        if (k !== TokenKind.Plain) {
+          if (r.checks.length > 0) {
+            const ck = matchWordChecks(src, pos, end, r.checks, WC_ON_TABLE_HIT, cm);
+            if (ck >= 0) {
+              if (ck !== TokenKind.Plain)
+                e.emit(pos, end, ck);
+              execRes.end = end;
+              execRes.tr = tr;
+              return true;
+            }
+          }
+          if (k === TokenKind.Keyword && r.kwdTrans.op !== TR_STAY)
+            tr = r.kwdTrans;
+          if (r.wordTrans.length > 0) {
+            const wt = lookupWordTransSpan(src, pos, end, r.wordTrans);
+            if (wt !== undefined)
+              tr = wt.trans;
+          }
+          e.emit(pos, end, k);
+          execRes.end = end;
+          execRes.tr = tr;
+          return true;
+        }
+      }
+      if (sub & WF_REQUIRE_TABLE_HIT)
+        return false;
+      if (sub & WF_BANG_MACRO && isBangMacroAt(src, end)) {
+        e.emit(pos, end + 1, TokenKind.Func);
+        execRes.end = end + 1;
+        execRes.tr = tr;
+        return true;
+      }
+      if (r.wordTrans.length > 0) {
+        const wt = lookupWordTransSpan(src, pos, end, r.wordTrans);
+        if (wt !== undefined)
+          tr = wt.trans;
+      }
+      let kind = TokenKind.Plain;
+      if (r.checks.length > 0) {
+        const ck = matchWordChecks(src, pos, end, r.checks, WC_ON_FALLBACK, cm);
+        if (ck >= 0)
+          kind = ck;
+      }
+      if (kind === TokenKind.Plain && sub & WF_CALL_PAREN && hasCallParen(src, end)) {
+        kind = TokenKind.Func;
+      }
+      if (kind === TokenKind.Plain)
+        kind = r.fallbackKind;
+      if (kind !== TokenKind.Plain)
+        e.emit(pos, end, kind);
+      execRes.end = end;
+      execRes.tr = tr;
+      return true;
+    }
+    case OP_NUMBER: {
+      if (r.sub8 & NF_DOT_LEADING && (pos + 1 >= n || !isDigit(src.charCodeAt(pos + 1)))) {
+        return false;
+      }
+      const end = scanNumber(src, pos);
+      e.emit(pos, end, TokenKind.Number);
+      execRes.end = end;
+      execRes.tr = r.trans;
+      return true;
+    }
+    case OP_QUOTED:
+      return execQuoted(src, pos, r, e);
+    case OP_COMMENT: {
+      if (r.sub8 & CF_BLOCK) {
+        if (!src.startsWith(r.open, pos))
+          return false;
+        let end;
+        if (r.sub8 & CF_NESTED) {
+          const cur = new Cursor(src, pos + r.open.length);
+          cur.scanNestedComment(r.open, r.closeStr);
+          end = cur.pos;
+        } else {
+          const idx = src.indexOf(r.closeStr, pos + r.open.length);
+          end = idx >= 0 ? idx + r.closeStr.length : n;
+        }
+        if (r.sub8 & CF_EMIT_TODO)
+          emitCommentWithTodo(src, pos, end, e);
+        else
+          e.emit(pos, end, TokenKind.Comment);
+        execRes.end = end;
+        execRes.tr = r.trans;
+        return true;
+      }
+      for (let i = 0;i < r.lits.length; i++) {
+        const lit = r.lits[i];
+        if (!src.startsWith(lit, pos))
+          continue;
+        const nl = src.indexOf(`
+`, pos + lit.length);
+        const end = nl >= 0 ? nl : n;
+        if (r.sub8 & CF_EMIT_TODO)
+          emitCommentWithTodo(src, pos, end, e);
+        else
+          e.emit(pos, end, TokenKind.Comment);
+        execRes.end = end;
+        execRes.tr = r.trans;
+        return true;
+      }
+      return false;
+    }
+    case OP_PAT: {
+      const end = runPat(src, pos, n, r.patOff, cm, e);
+      if (end < 0)
+        return false;
+      execRes.end = end;
+      execRes.tr = r.trans;
+      return true;
+    }
+  }
+  return false;
+}

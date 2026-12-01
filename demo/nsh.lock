@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-limn",
+      "version": "0.0.1",
+      "path": "..",
+      "module": "nsh-limn",
+      "exports": {
+        "nsh-limn/editor": "tsx/editor.tsx"
+      }
+    }
+  ]
+}

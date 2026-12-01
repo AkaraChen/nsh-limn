@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>limn → nshm spike 报告</title>
+<style>
+  :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg2:#f6f8fa; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --bg2:#151b23; --ok:#3fb950; --bad:#f85149; --warn:#d29922; } body { background:#0d1117; } }
+  body { font: 15px/1.6 -apple-system, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; color: var(--fg); max-width: 980px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 26px; margin-bottom: 4px; } h2 { margin-top: 40px; border-bottom: 1px solid var(--line); padding-bottom: 6px; } h3 { margin-top: 24px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--bg2); } td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  pre { background: var(--bg2); border: 1px solid var(--line); padding: 10px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  code { background: var(--bg2); padding: 1px 4px; border-radius: 4px; font-size: 13px; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
+  .box { border: 1px solid var(--line); border-left: 4px solid var(--ok); padding: 10px 14px; background: var(--bg2); margin: 14px 0; }
+  .box.warn { border-left-color: var(--warn); }
+  img { max-width: 100%; border: 1px solid var(--line); }
+  details summary { cursor: pointer; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>limn → nshm spike：可行性结论 + 最小原型</h1>
+<div class="meta">任务 #551 · 分支 <code>spike/limn-nshm</code>（基于 ekesti/limn v0.3.1, HEAD 8d72aa6）· 2026-12-01 · 所有数字均为本机实测，原始输出附在各节</div>
+
+<div class="box">
+<b>一句话结论：值得做成正式 nshm，真机（Linux GTK 宿主）与 web 运行时都能用。</b><br>
+<b>核心行数：Rust 80 行 / TSX 58 行</b>（<code>scc --by-file src/lib.rs tsx/editor.tsx</code> 的 Code 列，不含空行、注释、测试、vendored 的 npm 产物与 nsh.json）。<br>
+① <code>limn-hl</code> 0.3.1 在 <code>wasm32-unknown-unknown</code> 上 9 种 feature 组合全部编过，0 个 import，在 V8 里实跑；nshm crate 本身（带 nsh-core/nsh-base）也编过，web 包实跑并着色。<br>
+② Editor 用 Rust 原生 <code>EditorHighlighter</code>，每次击键全量重跑：5000 行 2.3 ms（含切行与映射），<span class="ok">可接受</span>。TSX 兜底在 NSH 的 QuickJS 里，5000 行每次击键约 115 ms，<span class="bad">不可接受</span>（500 行约 11.5 ms 尚可），需要防抖 + 视口分块。<br>
+③ 兜底只判定一次：宿主有没有注册 <code>nsh-limn</code> 原生模块。判定完成前保持纯文本，绝不两路都着色。实测两个引擎的 token 在 209/209 个输入上完全相同，web 上两路渲染的代码区<b>逐像素一致</b>（0 个像素不同）。<br>
+最大风险：web 上判定依赖 NSH 0.6 的内部对象 <code>__nsh_browser_realm</code>；另外 <code>nsh add github:</code> 不支持子目录，所以正式 nshm 得放在独立仓库。
+</div>
+
+<h2>0. 环境与版本</h2>
+<table>
+<tr><th>项</th><th>实际值</th></tr>
+<tr><td>nsh CLI</td><td><code>nsh 0.6.0 (f577c51 nightly 2026-11-22)</code>：已是 0.6.1 之后的 nightly，能装 nshm（<code>nsh add</code> / <code>"dependencies"</code>），无需升级</td></tr>
+<tr><td>nsh-core / nsh-base</td><td>crate 单独 <code>cargo build</code> 解析到 crates.io 0.6.1；在 app 里由 nightly 自带源码构建（lock 显示 0.6.0）。两者都编过</td></tr>
+<tr><td>limn</td><td>crates.io <code>limn-hl =0.3.1</code>（源码与本仓库 <code>rust/src</code> 逐文件 <code>diff -rq</code> 相同）；npm <code>limn-hl@0.3.1</code>（integrity <code>sha512-8I9sCfI2…arupA==</code>）</td></tr>
+<tr><td>Rust</td><td><code>rustc 1.97.1</code>（<code>nshm/rust-toolchain.toml</code> 钉住；仓库根目录钉的 nightly 没装 wasm32 target，见 §1）</td></tr>
+<tr><td>JS</td><td>Node v24.20.0（V8）、Bun 1.4.3（JSC）、NSH 内置 QuickJS（<code>nsh test</code> 的 headless runner）</td></tr>
+<tr><td>机器</td><td>AMD EPYC 9645，8 vCPU，Linux 7.0</td></tr>
+</table>
+
+<h2>1. limn-hl 能否编到 wasm32-unknown-unknown</h2>
+<p><b>结论：<span class="ok">能，全部组合都过</span>。</b>默认 features（= <code>all-langs,detect,render,themes</code>）以及 <code>detect</code> / <code>render</code> / <code>themes</code> 的各种组合都能编过。limn-hl 零依赖、<code>forbid(unsafe_code)</code>、没有 C 代码、不用线程，产物 <b>0 个 import</b>。</p>
+<p>做法：<code>nshm/spike/wasm-probe</code> 是一个 cdylib，按 feature 调用对应的公开 API（<code>tokenize</code> / <code>detect</code> / <code>HtmlRenderer</code>+<code>AnsiRenderer</code> / <code>theme::*</code>），确保链接器不会把它们裁掉；用 <code>opt-level="s"</code>、LTO、strip。命令是 <code>nshm/spike/wasm-probe/probe.sh</code>（对每组跑一次 <code>cargo build --release --target wasm32-unknown-unknown --no-default-features --features …</code>）。</p>
+<table>
+<tr><th>features</th><th>结果</th><th class="n">.wasm</th><th class="n">gzip -9</th></tr>
+<tr><td>（无，只有引擎）</td><td class="ok">OK</td><td class="n">15.0 KB</td><td class="n">6.3 KB</td></tr>
+<tr><td>themes</td><td class="ok">OK</td><td class="n">15.0 KB</td><td class="n">6.3 KB</td></tr>
+<tr><td>render（含 themes）</td><td class="ok">OK</td><td class="n">41.1 KB</td><td class="n">17.6 KB</td></tr>
+<tr><td>detect</td><td class="ok">OK</td><td class="n">129.9 KB</td><td class="n">102.4 KB</td></tr>
+<tr><td>all-langs</td><td class="ok">OK</td><td class="n">259.8 KB</td><td class="n">91.2 KB</td></tr>
+<tr><td>all-langs,themes</td><td class="ok">OK</td><td class="n">259.8 KB</td><td class="n">91.2 KB</td></tr>
+<tr><td>all-langs,render</td><td class="ok">OK</td><td class="n">271.9 KB</td><td class="n">95.7 KB</td></tr>
+<tr><td>all-langs,detect</td><td class="ok">OK</td><td class="n">363.7 KB</td><td class="n">182.7 KB</td></tr>
+<tr><td><b>默认（all-langs,detect,render,themes）</b></td><td class="ok">OK</td><td class="n">375.8 KB</td><td class="n">187.4 KB</td></tr>
+</table>
+<p>注：all-langs 这几行的体积包含 probe 自带的两个 bench 导出函数（<code>buf</code>/<code>tokenize_len</code>，几百字节）。<code>detect</code> 的特征表压缩率很低（4033 个特征），gzip 后它一项占了全部的一半。原型只开了 <code>all-langs</code>，没有开 <code>detect</code>，因为 Editor 一定知道自己的语言。</p>
+{{raw:wasm-probe.txt}}
+<p>不仅能编，也能跑：<code>node run.mjs</code> 实例化默认 features 的产物，对 rs/py 两段源码调用 <code>probe</code>，返回 161 / 143（token 数 + detect 结果长度 + 渲染长度 + 主题名长度），说明没有 trap。</p>
+<p><b>唯一遇到的失败与 limn 无关</b>：仓库根目录的 <code>rust-toolchain.toml</code> 钉的是 <code>nightly</code>，那个 toolchain 没装 wasm32 target（<code>E0463 can't find crate for std</code>）。最小复现是在仓库任意子目录执行 <code>cargo build --target wasm32-unknown-unknown</code>。所以 <code>nshm/rust-toolchain.toml</code> 单独钉了 <code>1.97.1</code> 并声明 <code>targets = ["wasm32-unknown-unknown"]</code>：</p>
+{{raw:wasm-probe-nightly.txt}}
+<p>nshm crate 本身（limn-hl + nsh-core + nsh-base[editor]）也编过：<code>cargo build --release --target wasm32-unknown-unknown</code></p>
+{{raw:nshm-crate-wasm.txt}}
+<p>最后是端到端验证：<code>nsh package --target web</code> 把 nsh-limn 编进 <code>nsh.wasm</code>（8.0 MB；不带 crate 时是 6.8 MB；整个 web 包 9.6 MB），在 headless Chromium 里打开后 <code>engine: rust</code>，代码正常着色（§5 截图）。这一步第一次失败了：<code>cc-rs: failed to find tool "llvm-ar"</code>。原因是 NSH 的 web runtime 依赖里有 C 代码，而本机的 <code>llvm-ar</code> 在 <code>/usr/lib/llvm-21/bin</code>，不在 PATH 上。把它加进 PATH 后就过了，和 limn 无关。</p>
+
+<h2>2. 对 NSH 的 Editor 做高亮是否可行</h2>
+<p>语料取自本仓库自己的源码（真实代码，不是重复拼接）：<code>rust/src/**/*.rs</code> 和 <code>js/src/**/*.ts</code> 各截取前 500 / 5000 行，由 <code>spike/bench/make-corpus.sh</code> 生成。500.rs 14.5 KB / 4010 tokens；5000.rs 157 KB / 38219 tokens；500.ts 12.5 KB / 4202 tokens；5000.ts 142 KB / 42621 tokens。</p>
+<h3>2.1 单次全量 tokenize（中位数）</h3>
+<table>
+<tr><th>运行时 / 路径</th><th class="n">500.rs</th><th class="n">5000.rs</th><th class="n">500.ts</th><th class="n">5000.ts</th></tr>
+<tr><td>Rust 原生 <code>tokenize</code></td><td class="n">44 µs</td><td class="n">0.66 ms</td><td class="n">39 µs</td><td class="n">0.77 ms</td></tr>
+<tr><td>Rust 原生 <code>line_tokens</code>（= Editor highlighter 每次编辑的工作：tokenize + split_lines + 17→8 映射）</td><td class="n">0.15 ms</td><td class="n"><b>2.26 ms</b></td><td class="n">0.15 ms</td><td class="n"><b>2.32 ms</b></td></tr>
+<tr><td>Rust → wasm32，在 V8 里跑（含拷进线性内存）</td><td class="n">68 µs</td><td class="n">0.87 ms</td><td class="n">66 µs</td><td class="n">0.93 ms</td></tr>
+<tr><td>TS 对照：npm limn-hl，Node（V8）</td><td class="n">0.25 ms</td><td class="n">2.66 ms</td><td class="n">0.25 ms</td><td class="n">2.99 ms</td></tr>
+<tr><td>TS 对照：npm limn-hl，Bun（JSC）</td><td class="n">0.17 ms</td><td class="n">2.04 ms</td><td class="n">0.17 ms</td><td class="n">2.51 ms</td></tr>
+<tr><td><b>NSH 里的 TSX 引擎</b>（QuickJS 跑 vendored npm limn-hl）</td><td class="n">10.1 ms</td><td class="n"><b>99.7 ms</b></td><td class="n">10.2 ms</td><td class="n"><b>102.7 ms</b></td></tr>
+<tr><td>NSH 里经 JS 调 Rust 模块 <code>Limn.tokenize</code>（大部分时间花在把 token 对象搬过 JS 边界）</td><td class="n">1.95 ms</td><td class="n">23.4 ms</td><td class="n">2.16 ms</td><td class="n">23.9 ms</td></tr>
+<tr><td>NSH 里 <code>toDecorations</code>（token → EditorDecoration[]，两种引擎都要走）</td><td class="n">1.5 ms</td><td class="n">15.7 ms</td><td class="n">1.3 ms</td><td class="n">13.9 ms</td></tr>
+</table>
+<h3>2.2 判断</h3>
+<ul>
+<li><b>Rust 引擎：每次击键全量重跑，<span class="ok">可以接受</span>。</b>原型的 <code>LimnHighlighter</code> 在 <code>edited</code> 时把结果置空；<code>highlight</code> 时对整段文本重跑 <code>line_tokens</code>，然后只把「从被编辑行起，到编辑器要的最后一行」交给编辑器。5000 行每次编辑 2.3 ms，远低于一帧 16 ms，不需要防抖。web 上同一份 Rust 跑在 wasm 里，tokenize 0.87–0.93 ms。这里按原生 split/映射与 tokenize 的比例估算 web 上全程约 3 ms，<b>这个数是推断，没有在浏览器里单独计时</b>。超过 5000 行的文件没有测。</li>
+<li><b>Rust 引擎经 JS 做 decorations：<span class="bad">不可接受</span>。</b>5000 行要 23 ms（跨边界）+ 16 ms（构造 decorations），约 40 ms/击键。所以 <code>useLimnEditor</code> 在 Rust 引擎下<b>不走 JS</b>，直接把 limn 注册成 Editor 自己的 highlighter。</li>
+<li><b>TSX 引擎：500 行可以，5000 行<span class="bad">不可接受</span>。</b>QuickJS 比 V8 慢大约 40 倍：500 行约 11.5 ms/击键，勉强在一帧内；5000 行约 115 ms/击键，会明显卡顿。我在 <code>perf.test.tsx</code> 里第一次用 20 次循环测 5000 行时，触发了 NSH 的「单次 JS 调用 2 s 上限」并被中断。</li>
+</ul>
+<h3>2.3 TSX 兜底的替代方案及其代价（实测）</h3>
+<table>
+<tr><th>方案</th><th>收益</th><th>牺牲（实测）</th></tr>
+<tr><td>防抖（停顿 120–150 ms 后再算）</td><td>连续输入时不再每键 115 ms</td><td>颜色滞后：停手后才更新，期间旧 decorations 只随文本平移。原型<b>还没实现</b>，需要约 +6 行</td></tr>
+<tr><td>按视口 80 行一块独立 tokenize</td><td>一块 5–11 µs（原生），QuickJS 估计约 0.2 ms</td><td>跨块的多行结构会断。逐块比对整段的结果：TS 语料 1/5001 行颜色不同，Rust 语料 0/5001。但只要一次编辑（在第 1 行敲 <code>/*</code>）就会让 5000.rs 后面 <b>4626/5000</b> 行变色，单看视口算不出来</td></tr>
+<tr><td>逐行独立 tokenize</td><td>最便宜</td><td>TS 语料 18/5001 行（0.4%）着色错误；多行字符串/注释整体失真</td></tr>
+<tr><td>缓存 + 只重算编辑点之后</td><td>平均快</td><td>需要「行首扫描状态」可以保存和恢复，limn 现在没有公开这个 API（见 §6 上游需求 1），自己做就等于 fork VM</td></tr>
+</table>
+{{raw:rust.txt}}
+<details><summary>其余原始输出：wasm / Node / Bun / NSH QuickJS / line_tokens</summary>
+{{raw:wasm.txt}}
+{{raw:ts-node.txt}}
+{{raw:ts-bun.txt}}
+{{raw:nsh-tsx.txt}}
+{{raw:nsh-rust.txt}}
+{{raw:line_tokens.txt}}
+</details>
+
+<h2>3. 兜底边界：什么时候走 TSX</h2>
+<p><b>只有一个判定：运行这个 bundle 的宿主有没有注册 <code>nsh-limn</code> 原生模块。</b>在 TSX 入口加载时判定一次，结果是一个 Promise（<code>limn</code>）。在它 resolve 之前，所有编辑器都是 <code>highlighting=false</code> 且没有 decorations（纯文本）；resolve 之后只走一条路。因此不存在「两个都试一遍」，也不会出现「先被 A 着色、再被 B 覆盖」造成的闪烁。</p>
+<h3>3.1 为什么这样判定（实测出来的 NSH 行为）</h3>
+<ul>
+<li>静态 <code>import … from "nsh-limn"</code>：在没有这个模块的 app 里，<b>打包阶段就失败</b>（<code>could not load module 'nsh-limn' (only registered native modules and bundle chunks can be imported at run time)</code>），没有在运行时兜底的机会。</li>
+<li>动态 <code>import("nsh-limn")</code>：在 QuickJS 宿主（桌面、移动、headless）上，有模块时 resolve，没有时以同样的报错 <b>reject，可以捕获</b>（TSX-only 的 runner 实测）。</li>
+<li>打包后的 web 运行时没有 import map，而是为每个静态 import 生成一个 facade，所以动态 import 在 web 上必然 reject。不过原生模块都登记在 <code>globalThis.__nsh_browser_realm.modules</code> 这张表里，入口在 reject 后会去查这张表。<b>这是 NSH 0.6 的内部对象</b>，是本方案最大的风险，见 §6。</li>
+<li>specifier 必须写成字面量：如果写成变量（computed），web 打包器会把整个 nsh/base 都保留下来，web 包从 <b>9.6 MB 涨到 16.1 MB</b>（实测，打包器会给出 warn）。</li>
+</ul>
+<h3>3.2 判定表</h3>
+<table>
+<tr><th>场景</th><th>引擎</th><th>依据</th></tr>
+<tr><td>app 用 <code>nsh add</code> 装了 nsh-limn：<code>nsh run/test/package</code>，桌面 / 移动 / headless</td><td><b>rust</b></td><td>NSH 会把 nshm 的 crate 编进这个 app 的所有宿主。实测了 <code>nsh test</code>（headless）和 Linux GTK 宿主</td></tr>
+<tr><td>同上，<code>nsh package --target web</code></td><td><b>rust</b></td><td>crate 被编进 nsh.wasm，并通过 realm 表找到。web 实测截图显示 <code>engine: rust</code></td></tr>
+<tr><td>宿主没有链接这个 crate：TSX-only 的 runner；signed package（<code>.nshpkg</code>）/ OTA 交给另一个没装 nsh-limn 的宿主 app 运行（NSH 文档：「A package holds TSX」，宿主的 Rust 随宿主发布）</td><td><b>tsx</b></td><td>动态 import reject，realm 表里也没有。TSX-only 的 runner 和 web 包都实测过；<code>.nshpkg</code> 交给外部宿主的路径用的是同一机制，<b>没有单独实测</b></td></tr>
+<tr><td>wasm 没构建 / crate 编不过</td><td>—</td><td>这不是运行时兜底：NSH 会在构建阶段报错，app 起不来。按 §1，limn-hl 在所有组合下都能编过</td></tr>
+<tr><td>原生模块在但「初始化失败」</td><td>—</td><td>limn 没有初始化步骤（语法表在第一次用时 OnceLock 解码，冷启动 7 µs）。如果 <code>Limn.tokenize</code> 抛异常，<b>不会</b>降级到 TSX（有意如此：只判定一次，避免运行中途切换引擎、出现两套着色）</td></tr>
+</table>
+<h3>3.3 写在哪里</h3>
+<ul>
+<li><code>nsh.json</code>：<code>"nsh": "&gt;=0.6"</code>，<code>exports</code> 只导出 <code>nsh-limn/editor → tsx/editor.tsx</code>。原生 specifier <code>nsh-limn</code> 来自 Rust 的 <code>#[native_module("nsh-limn")]</code>。约定是：app 代码只从 <code>nsh-limn/editor</code> 取高亮，<b>不要</b>静态 import <code>nsh-limn</code>，否则这个 bundle 放到外部宿主就无法降级。nsh.json 不能表达条件，所以判定本身只能写在入口里。</li>
+<li><code>tsx/editor.tsx</code>：<code>native = import("nsh-limn" as string).catch(→ realm 表 ?? reject)</code>，再接 <code>.then(rust, tsx)</code>，得到 <code>limn: Promise&lt;{engine, tokenize, native}&gt;</code>。</li>
+</ul>
+<h3>3.4 「兜底不能产生与主路径不同的着色」：实测</h3>
+<ul>
+<li>token 层面：<code>spike/bench/ts/parity.mjs</code> 用上游全部 85 种语言的 <code>fixtures/tokens</code>（205 段）+ 4 个语料 + 1 段非 ASCII（中文/emoji/多行注释），共 <b>209/209 个输入的 token 完全相同</b>（94191 个 token，统一换算成 UTF-16 偏移比较）。npm 返回的是 UTF-16 偏移，Rust 返回字节偏移，原型的 <code>Limn.tokenize</code> 会换算，所以 TSX 看到的两路结果一模一样。<code>demo/App.test.tsx</code> 也在 NSH 里断言了 <code>Limn.tokenize(...)</code> 等于 npm 的 <code>tokenize(...)</code>。</li>
+<li>颜色层面：17→8 的映射在 Rust（<code>editor_token</code>）和 TS（<code>EDITOR_TOKENS</code>）里各写了一份，两份内容相同。两个 demo 的 headless 测试断言同一批 span 颜色一致（keyword <code>#8250df</code>、comment 斜体 <code>#6e7781</code>、string <code>#116329</code>、number <code>#953800</code>，以及 Go 的 <code>struct</code>=keyword、<code>p</code>=plain）。web 上两路截图的代码区 <code>compare -metric AE</code> 结果是 <b>0 像素不同</b>，只有标题里的 <code>engine:</code> 字样不同。</li>
+</ul>
+{{raw:parity.txt}}
+
+<h2>4. 核心行数（验收项）</h2>
+<div class="box"><b>核心行数：Rust 80 行 / TSX 58 行</b>（都 ≤ 100，没有超出，所以没有在中途停下）</div>
+<pre>$ cd nshm && scc --no-cocomo --by-file src/lib.rs tsx/editor.tsx
+src/lib.rs        Lines 102  Blanks 9  Comments 13  Code 80
+tsx/editor.tsx    Lines  87  Blanks 8  Comments 21  Code 58
+# 交叉验证（grep，去掉空行和 // 注释）：grep -cvE '^\s*$|^\s*//' src/lib.rs  → 80</pre>
+<p>不计入的：测试（<code>demo*/</code>*.test.tsx）、示例（<code>examples/line_tokens.rs</code>）、<code>nsh.json</code>、<code>Cargo.toml</code>、NSH 生成的 <code>.d.ts</code>、vendored 的 npm 产物 <code>tsx/vendor/limn-hl/</code>（上游发布物原样拷贝，由脚本生成）、spike 的 probe/bench。</p>
+<table>
+<tr><th>块</th><th class="n">行</th><th>必须存在？</th><th>limn-hl 已能做、却被重复写了？</th></tr>
+<tr><td colspan="4"><b>Rust <code>src/lib.rs</code></b></td></tr>
+<tr><td>use / cfg</td><td class="n">5</td><td>是</td><td>—</td></tr>
+<tr><td><code>editor_token</code>：17 种 TokenKind → Editor 的 8 种 token</td><td class="n">13</td><td><b>是</b>。NSH Editor 不接受颜色，只接受 8 种 <code>EditorToken</code>，再按它自己的主题上色，所以 limn 的 <code>theme</code> 用不上</td><td>否：limn 的 theme 管的是颜色，不是 kind 之间的映射</td></tr>
+<tr><td><code>line_tokens</code>：tokenize → 切行 → 转成行内偏移</td><td class="n">14</td><td>是</td><td>切行用的就是 limn 的 <code>split_lines</code>，<b>没有重写</b>。剩下的工作是把绝对偏移改成行内偏移（split_lines 返回的仍是绝对偏移）</td></tr>
+<tr><td><code>LimnHighlighter</code>（EditorHighlighter 三个方法）</td><td class="n">18</td><td>是，这是 NSH 的接口</td><td>否</td></tr>
+<tr><td><code>LimnToken</code> + <code>Limn</code> 模块：<code>tokenize</code>（字节→UTF-16 换算 8 行）/ <code>install</code> / <code>languages</code></td><td class="n">26</td><td>是（TSX 的入口）</td><td>UTF-16 换算是在<b>补 limn Rust API 缺的东西</b>：npm 版本身就给 UTF-16。如果上游提供 <code>tokenize_utf16</code>，可以省 8 行</td></tr>
+<tr><td><code>#[native_module]</code> 注册</td><td class="n">4</td><td>是</td><td>—</td></tr>
+<tr><td colspan="4"><b>TSX <code>tsx/editor.tsx</code></b></td></tr>
+<tr><td>import / 类型</td><td class="n">10</td><td>是</td><td>—</td></tr>
+<tr><td>引擎判定（一次）</td><td class="n">10</td><td>是（§3）</td><td>否。其中 2 行是为绕开 NSH web 的限制而写</td></tr>
+<tr><td><code>EDITOR_TOKENS</code> 映射表</td><td class="n">4</td><td>是</td><td><b>和 Rust 的 <code>editor_token</code> 重复</b>。TSX 引擎下没有 Rust 可调用，所以必须有；代价是两份要手工保持同步</td></tr>
+<tr><td><code>toDecorations</code>：UTF-16 偏移 → {line, column}</td><td class="n">15</td><td>是：Editor 的 decorations 要求行列坐标</td><td>部分重复：limn 的 <code>splitLines</code> 能切行，但它返回的仍是偏移，换算成行列还得自己扫一遍，所以没有用它</td></tr>
+<tr><td><code>useLimnDecorations</code></td><td class="n">8</td><td>是（TSX 引擎的路径）</td><td>否</td></tr>
+<tr><td><code>useLimnEditor</code>（Rust 下用原生 highlighter，TSX 下用 decorations）</td><td class="n">8</td><td>是：§2 实测表明 Rust 引擎经 JS 做 decorations 太慢</td><td>否</td></tr>
+<tr><td><code>limnEngine</code></td><td class="n">3</td><td>可删（只用于展示和测试）</td><td>—</td></tr>
+</table>
+<p>结论：两边都是薄包装。真正属于 limn 的工作（扫描、语言、切行）一行都没有重写。真正重复的只有 17→8 映射表（Rust 13 行、TS 4 行），这是 NSH 的 8 种 token 和「TSX 引擎没有 Rust」这两个约束共同造成的。另外，如果要让「NSH Editor 不认识名字」的约 30 种 limn 语言（ada、gleam、typst、verilog……；NSH 内置约 56 种）也能用原生 highlighter，还需要 <code>register_language(&amp;'static EditorLanguage)</code>（泄漏一个 'static），估计约 +10 行。原型没做，这些语言目前只能用 <code>useLimnDecorations</code>（它不依赖 Editor 认识这个语言名）。</p>
+
+<h2>5. 原型：真装上、真着色</h2>
+<h3>5.1 文件</h3>
+<pre>nshm/
+  Cargo.toml          nsh-limn；nsh = ["dep:nsh-core","dep:nsh-base"]；nsh-base 0.6 开 editor；limn-hl =0.3.1 (all-langs)
+  nsh.json            { "nsh": "&gt;=0.6", "exports": { "nsh-limn/editor": "tsx/editor.tsx" } }
+  src/lib.rs          Rust 核心（80 行）：Limn 模块 + LimnHighlighter
+  tsx/editor.tsx      TSX 入口（58 行）：引擎判定、decorations、useLimnEditor
+  tsx/vendor/limn-hl/ npm limn-hl@0.3.1 的 dist 原样拷贝（832 KB，由 scripts/vendor-limn-hl.sh 下载并校验 integrity）
+  rust-toolchain.toml 1.97.1 + wasm32
+  demo/               依赖 nsh-limn 的 app（Rust 引擎）+ 测试 + perf 测试 + Builtin.tsx 对照组
+  demo-tsx/           同一份 UI，但不依赖 crate（TSX 引擎）+ 测试 + perf 测试
+  examples/line_tokens.rs   原生 highlighter 每次编辑的开销
+  spike/              wasm-probe、bench、parity、results/*.txt、shots、本报告</pre>
+<h3>5.2 安装（实测）</h3>
+<ul>
+<li><code>nsh add --path ..</code>（在 demo/ 里）：<code>Added nsh-limn v0.0.1 … Import from "nsh-limn", "nsh-limn/editor"</code>。</li>
+<li><b>Git 安装</b>（代替 <code>nsh add github:…</code>：这次不能推到 GitHub，所以用本地 Git URL，走的是同一条代码路径）：把 <code>nshm/</code> 作为独立仓库的根目录，执行 <code>nsh add file:///tmp/limn-install/nshm-repo --rev main</code>，结果 <code>Installed … to ~/.nsh/nshms/…</code> 和 <code>Added nsh-limn v0.0.1</code>。随后在这个全新 app 里 <code>nsh test</code>：<code>engine rust</code>、<code>Limn.languages().length = 85</code>、颜色断言全部通过。</li>
+<li><span class="warn">把整个 limn 仓库当 Git 源装会失败</span>：<code>not an nshm: it has neither nsh.json nor Cargo.toml</code>。<code>nsh add</code> 没有子目录选项，所以 <code>nsh add github:ekesti/limn</code> 不可能直接装到 <code>nshm/</code>。正式版必须放在独立仓库（比如 <code>github:&lt;owner&gt;/nsh-limn</code>）。</li>
+</ul>
+<h3>5.3 测试（NSH headless，颜色读自 <code>app.spanStyle</code>）</h3>
+<pre>demo/      ✓ 12 tests: 12 passed, 0 failed   （engine=rust、Limn.tokenize==npm、编辑器着色、useLimnEditor 走 limn 原生 highlighter、8 个 perf）
+demo-tsx/  ✓ 11 tests: 11 passed, 0 failed   （engine=tsx、同色断言、useLimnEditor 降级到 decorations、8 个 perf）
+installed  ✓ 1 test: 1 passed               （Git 安装到 ~/.nsh/nshms 后的全新 app）</pre>
+<p>怎么证明「useLimnEditor 在 Rust 下用的是 limn 的原生 highlighter，而不是 NSH 自带的 Go 高亮」：同一段 Go 代码，<code>Builtin.tsx</code>（NSH 自带高亮）把 <code>struct</code> 着成 built-in <code>#0a7285</code>、接收者 <code>p</code> 着成 attr <code>#7d4e00</code>；装了 limn 之后是 keyword <code>#8250df</code> 和 plain，与 limn 的 token 一致。</p>
+<h3>5.4 截图</h3>
+<div class="grid">
+<figure><img src="shots/web-rust.png" alt="web, Rust engine"><figcaption>web 运行时（<code>nsh package --target web</code>，headless Chromium），<b>engine: rust</b>：nsh-limn 编进 nsh.wasm。第三个编辑器用的是 limn 的原生 EditorHighlighter</figcaption></figure>
+<figure><img src="shots/web-tsx.png" alt="web, TSX engine"><figcaption>web 运行时，<b>engine: tsx</b>：同一份 UI，宿主没有这个 crate。代码区与左图逐像素一致</figcaption></figure>
+</div>
+<figure><img src="shots/linux-gtk.png" alt="Linux GTK host" style="max-width:390px"><figcaption><b>真机桌面宿主</b>：<code>nsh run demo --target linux</code>，NSH 的 Linux（GTK）开发宿主跑在 Xvfb 虚拟显示上（这台机器没有物理屏幕），<code>import -window root</code> 截图。engine: rust，nsh-limn 编进了宿主（窗口是宿主默认的手机宽度）。脚本：<code>spike/linux-shot.sh</code></figcaption></figure>
+
+<h2>6. 做下去的真实成本</h2>
+<h3>6.1 新增文件与依赖</h3>
+<ul>
+<li><b>独立仓库</b> <code>nsh-limn</code>（因为 <code>nsh add</code> 不支持子目录）：<code>Cargo.toml</code>、<code>nsh.json</code>、<code>src/lib.rs</code>、<code>tsx/editor.tsx</code>、<code>tsx/vendor/limn-hl/</code>（832 KB 的 npm 发布物）、<code>scripts/vendor-limn-hl.sh</code>、demo + 测试、CI（照 gpu-lexer：fmt/clippy、wasm32 构建、用 nightly nsh 跑 <code>nsh check</code>/<code>nsh test</code>，再加 parity 测试）。</li>
+<li>依赖：crates.io <code>limn-hl =0.3.1</code>、<code>nsh-core</code>/<code>nsh-base</code> 0.6；npm <code>limn-hl@0.3.1</code>（vendored）。不移植任何上游源码。</li>
+<li>体积：nsh.wasm 增加约 1.2 MB（6.8 → 8.0 MB，未压缩，含 NSH 的胶水代码）；TSX 包里的 vendored 引擎在 bundle 里约 250 KB js。</li>
+<li>正式版还缺：TSX 引擎的防抖（约 6 行）；注册 NSH 不认识名字的语言（约 10 行）；TextView 的 code block 渲染（gpu-lexer 有，limn 原型没做，估计 30–40 行，可以复用 <code>EDITOR_TOKENS</code>）。做完这些，TSX 估计 100 行出头，所以要把 text-view 单独做成一个 export 文件，不要堆进 editor.tsx。</li>
+</ul>
+<h3>6.2 需要上游配合的（只提 issue，不 fork、不提 PR）</h3>
+<table>
+<tr><th>对象</th><th>需要什么</th><th>为什么</th><th>没有它的代价</th></tr>
+<tr><td>NSH</td><td>公开的「原生模块是否存在」API，或者可选 import（例如 <code>hasNativeModule(spec)</code>）</td><td>web 上现在依赖内部对象 <code>__nsh_browser_realm.modules</code></td><td><b>最大风险</b>：NSH 一改内部结构，web 就会静默降级到 TSX，变慢但颜色仍然正确。需要用 CI 的 web 用例盯住</td></tr>
+<tr><td>NSH</td><td><code>nsh add</code> 支持 Git 子目录</td><td>这样 nshm 才能留在 limn 仓库的 <code>nshm/</code> 里</td><td>多维护一个仓库，并手工同步版本</td></tr>
+<tr><td>NSH</td><td>模块函数能返回 TypedArray / 紧凑数组</td><td><code>Limn.tokenize</code> 搬 38k 个对象要 23 ms</td><td>只影响「Rust 引擎 + decorations」这条路；原型已经绕开（用原生 highlighter）</td></tr>
+<tr><td>NSH</td><td>JSX 展开 <code>{...props()}</code> 不是响应式的（实测：展开后编辑器始终不着色）</td><td><code>useLimnEditor</code> 只能让用户逐个写 props</td><td>API 稍丑，可以写进文档</td></tr>
+<tr><td>limn</td><td>可恢复的扫描状态（在行首保存/恢复 mode stack）</td><td>TSX 引擎下的大文件需要增量高亮</td><td>TSX 兜底处理 5000 行级文件只能靠防抖，自己实现就等于 fork VM（不做）</td></tr>
+<tr><td>limn</td><td>Rust 的 UTF-16 偏移输出（<code>tokenize_utf16</code>）</td><td>与 npm 版对齐</td><td>8 行换算，可以接受</td></tr>
+</table>
+<h3>6.3 没有上游配合时的维护费（估算）</h3>
+<ul>
+<li>每次 limn 发版：改两处 pin（Cargo 的 <code>=x.y.z</code>、vendor 脚本里的版本和 integrity），重新 vendor，跑 parity（自动化，约 1 分钟）和 <code>nsh test</code>。如果新增了 TokenKind，要同时改 Rust 与 TS 两份映射表（parity 测试只覆盖 token，不覆盖映射，需要再补一个映射一致性测试）。估计每次 <b>0.5 天</b>以内。</li>
+<li>每次 NSH 升级（0.7.x 已经发布，本 spike 用的是 0.6 nightly）：复查 <code>#[module]</code>/<code>#[native_module]</code>/<code>EditorHighlighter</code> 签名，以及 web 的 realm 内部对象。估计每次 <b>0.5–1 天</b>，风险集中在 realm 那一处。</li>
+<li>不需要 fork limn。所有 limn 功能都直接用 crates.io / npm 的发布物。</li>
+</ul>
+
+<h2>7. 值不值得做成正式 nshm</h2>
+<div class="box">
+<b>值得。</b>理由：① 包装确实很薄（Rust 80 / TSX 58 行），limn 的东西一行没重写；② 主路径性能富余：每次击键全量重跑，5000 行 2.3 ms，不需要增量算法；③ 正确性可以机器验证：两个引擎 token 级 209/209 一致、像素级 0 差；④ 在真机上能用：Linux GTK 宿主（见截图）、NSH headless、web（wasm，Rust 与 TSX 两个引擎都实跑过）都着色正确。iOS / Android <b>没有实测</b>。limn-hl 是纯 Rust、零依赖，没有阻碍交叉编译的东西，但这只是推断。
+</div>
+<div class="box warn">
+<b>前提 / 不要做的：</b>正式版放在独立仓库；把 web 判定依赖 NSH 内部对象当成已知风险，并向 NSH 提 issue 要公开 API；明确告诉用户 TSX 兜底只适合中小文件（约 1000 行以内，按 500 行 11.5 ms 线性估算），大文件只是能用、会卡（5000 行每次约 115 ms，加防抖后表现为停手后约 0.1 s 才出颜色）。
+</div>
+
+<h2>附：复现命令</h2>
+<pre># Q1
+nshm/spike/wasm-probe/probe.sh                 # 9 组 feature 的 wasm32 构建
+node nshm/spike/wasm-probe/run.mjs             # 实例化并调用
+# Q2
+nshm/spike/bench/make-corpus.sh                # 生成语料（也会生成 demo*/corpus.ts）
+(cd nshm/spike/bench && cargo run --release -- corpus/500.rs corpus/5000.rs corpus/500.ts corpus/5000.ts)
+(cd nshm/spike/wasm-probe && cargo build --release --target wasm32-unknown-unknown --no-default-features --features all-langs && node bench.mjs ../bench/corpus/*)
+(cd nshm/spike/bench/ts && bun install && node bench.mjs ../corpus/* && bun bench.mjs ../corpus/*)
+(cd nshm && cargo run --release --example line_tokens -- spike/bench/corpus/*)
+(cd nshm/demo && nsh test) ; (cd nshm/demo-tsx && nsh test)     # 含 NSH(QuickJS) 内的 perf
+# Q3 / parity
+(cd nshm/spike/bench && cargo build --release && node ts/parity.mjs)
+# 安装与 web
+(cd nshm/demo && nsh add --path ..) ; PATH=/usr/lib/llvm-21/bin:$PATH nsh package --target web -o /tmp/web
+xvfb-run -a -s "-screen 0 1100x900x24" nshm/spike/linux-shot.sh</pre>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "limn-nshm-demo",
+  "id": "dev.akarachen.limn.demo",
+  "version": "0.0.1",
+  "build": 1,
+  "dependencies": {
+    "nsh-limn": {
+      "path": ".."
+    }
+  }
+}

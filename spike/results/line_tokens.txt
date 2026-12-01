@@ -1,0 +1,4 @@
+spike/bench/corpus/500.rs: line_tokens median 148.6 µs  p95 177.8 µs  min 109.0 µs (n=2000)
+spike/bench/corpus/5000.rs: line_tokens median 2255.5 µs  p95 2514.6 µs  min 2109.7 µs (n=200)
+spike/bench/corpus/500.ts: line_tokens median 154.5 µs  p95 216.4 µs  min 129.2 µs (n=2000)
+spike/bench/corpus/5000.ts: line_tokens median 2321.8 µs  p95 2606.4 µs  min 2210.8 µs (n=200)

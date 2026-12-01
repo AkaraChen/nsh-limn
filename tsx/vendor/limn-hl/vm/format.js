@@ -1,0 +1,212 @@
+import { TokenKind } from "../token.js";
+export function onceGrammar(build) {
+  let cached;
+  return () => {
+    if (cached === undefined) {
+      cached = build();
+    }
+    return cached;
+  };
+}
+export const OP_LIT = 0;
+export const OP_WORD = 1;
+export const OP_NUMBER = 2;
+export const OP_QUOTED = 3;
+export const OP_COMMENT = 4;
+export const OP_PAT = 5;
+export const PAT_OP_RET = 0;
+export const PAT_OP_LIT = 1;
+export const PAT_OP_LIT_FOLD = 2;
+export const PAT_OP_CLASS = 3;
+export const PAT_OP_SPAN = 4;
+export const PAT_OP_ANY_UTF8 = 5;
+export const PAT_OP_ASSERT = 6;
+export const PAT_OP_CHOICE = 7;
+export const PAT_OP_COMMIT = 8;
+export const PAT_OP_JUMP = 9;
+export const PAT_OP_LOOK = 10;
+export const PAT_OP_MARK = 11;
+export const PAT_OP_EMIT = 12;
+export const PAT_OP_EMIT_TABLE = 13;
+export const PAT_OP_EMBED = 14;
+export const PAT_OP_BALANCED = 15;
+export const PAT_OP_UNTIL = 16;
+export const PAT_OP_SCAN_FENCE_CLOSE = 17;
+export const PAT_OP_SCAN_DELIM_CLOSE = 18;
+export const PAT_OP_SCAN_INLINE_CLOSE = 19;
+export const PAT_OP_SCAN_LINE_CLOSE = 20;
+export const PAT_OP_SCAN_INDENT_BLOCK = 21;
+export const PAT_OP_LINE_CONT_LIMIT = 22;
+export const PAT_OP_SET_LIMIT = 23;
+export const PAT_OP_TABLE_HAS = 24;
+export const PAT_OP_STD_NUM = 25;
+export const PAT_OP_SKIP_TO_LIMIT = 26;
+export const PAT_OP_SCAN_ESCAPE = 27;
+export const HDR_AT_LINE_START = 1 << 0;
+export const HDR_PREV_MASK = 1 << 1;
+export const HDR_PREV_INVERT = 1 << 2;
+export const HDR_TRANS = 1 << 3;
+export const LF_CASE_INSENSITIVE = 1 << 0;
+export const LF_REQUIRE_SPACE_AFTER = 1 << 1;
+export const LF_HAS_NEXT_MASK = 1 << 2;
+export const WF_REQUIRE_TABLE_HIT = 1 << 0;
+export const WF_CALL_PAREN = 1 << 1;
+export const WF_BANG_MACRO = 1 << 2;
+export const WF_HAS_FALLBACK = 1 << 3;
+export const WF_HAS_WORD_TRANS = 1 << 4;
+export const WF_HAS_KWD_TRANS = 1 << 5;
+export const WC_BEFORE_TABLE = 0;
+export const WC_ON_TABLE_HIT = 1;
+export const WC_ON_FALLBACK = 2;
+export const NF_DOT_LEADING = 1 << 0;
+export const QESC_NONE = 0;
+export const QESC_BACKSLASH_SKIP = 1;
+export const QESC_BACKSLASH = 2;
+export const QESC_DOUBLED = 3;
+export const QF_ESC_MASK = 3;
+export const QF_MULTILINE = 1 << 2;
+export const QF_TRIPLE = 1 << 3;
+export const QF_HAS_PREFIX = 1 << 4;
+export const QF_PREFIX_FOLD = 1 << 5;
+export const QF_COLON_KEY = 1 << 6;
+export const CF_BLOCK = 1 << 0;
+export const CF_NESTED = 1 << 1;
+export const CF_EMIT_TODO = 1 << 2;
+export const MF_HAS_LIT_GUARD = 1 << 0;
+export const MF_HAS_DEFAULT_KIND = 1 << 1;
+export const MF_HAS_NEWLINE_TRANS = 1 << 2;
+export const MF_HAS_DEFAULT_TRANS = 1 << 3;
+export const MF_HAS_FAST_IDENT = 1 << 4;
+export const MF_HAS_IDENT_GUARD = 1 << 5;
+export const MF_HAS_FAST_QUOTED = 1 << 6;
+export const MF_HAS_NUM_TRANS = 1 << 7;
+export const TR_STAY = 0;
+export const TR_SET = 1;
+export const TR_PUSH = 2;
+export const TR_POP = 3;
+export const TR_RESET = 4;
+export const TR_POP_RECONSUME = 5;
+export const TR_PUSH_RET = 6;
+export const TR_SET_RECONSUME = 7;
+export const ACT_SKIP_WS = 0;
+export const ACT_SKIP_WS_NL = 1;
+export const ACT_DEFAULT_RUN = 2;
+export const ACT_NEWLINE = 3;
+export const ACT_IDENT_SIMPLE = 4;
+export const ACT_IDENT_FAST = 5;
+export const ACT_IDENT_GUARD = 6;
+export const ACT_NUMBER_FAST = 7;
+export const ACT_POP_RECONSUME = 8;
+export const ACT_QUOTED_FAST0 = 9;
+export const ACT_QUOTED_FAST1 = 10;
+export const ACT_LIT_GUARD = 11;
+export const ACT_EMIT_SINGLE_BASE = 12;
+export const ACT_EMIT_TRANS_BASE = 29;
+export const ACT_DIRECT_BASE = 45;
+export const ACT_CHAIN_BASE = 160;
+export const MAX_EMIT_TRANS_SLOTS = 16;
+export const EMPTY_MASK = new Uint8Array(0);
+export function makeMask(s) {
+  const m = new Uint8Array(256);
+  for (let i = 0;i + 1 < s.length; i += 2) {
+    const lo = s.charCodeAt(i) & 255;
+    const hi = s.charCodeAt(i + 1) & 255;
+    for (let b = lo;b <= hi; b++)
+      m[b] = 1;
+  }
+  return m;
+}
+export function hasMask(m, ch) {
+  return m.length > 0 && m[ch < 128 ? ch : 128] !== 0;
+}
+export const STAY_TRANS = { op: TR_STAY, mode: 0, retMode: 255 };
+export const DISABLED_FAST_IDENT = {
+  cont: new Uint8Array(256),
+  tableIdx: -1,
+  simple: false,
+  bangMacro: false,
+  callParen: false,
+  checks: [],
+  fallbackKind: TokenKind.Plain,
+  wtFirstMask: EMPTY_MASK,
+  wordTrans: [],
+  nonTableWtMask: EMPTY_MASK,
+  nonTableWordTrans: [],
+  kwdTrans: STAY_TRANS,
+  trans: STAY_TRANS
+};
+export const DISABLED_FAST_QUOTED = {
+  stop: EMPTY_MASK,
+  quoteByte: 0,
+  emit: TokenKind.Plain,
+  escMode: QESC_NONE,
+  multiline: false,
+  colonKey: false,
+  trans: STAY_TRANS
+};
+export const execRes = { end: 0, tr: STAY_TRANS };
+export function isWordSpace(c) {
+  return c === 32 || c === 9 || c === 13 || c === 10;
+}
+export function isBangMacroAt(src, end) {
+  if (end >= src.length || src.charCodeAt(end) !== 33)
+    return false;
+  if (end + 1 >= src.length)
+    return true;
+  const nx = src.charCodeAt(end + 1);
+  return nx === 40 || nx === 91 || nx === 123 || nx === 32 || nx === 9 || nx === 13 || nx === 10;
+}
+export function skipHSpace(src, pos) {
+  const n = src.length;
+  while (pos < n) {
+    const c = src.charCodeAt(pos);
+    if (c > 32 || c !== 32 && c !== 9)
+      break;
+    pos++;
+  }
+  return pos;
+}
+export function matchPrefixFold(src, pos, lowerPat) {
+  const plen = lowerPat.length;
+  if (src.length - pos < plen)
+    return false;
+  for (let i = 0;i < plen; i++) {
+    let c = src.charCodeAt(pos + i);
+    if (c >= 65 && c <= 90)
+      c += 32;
+    if (c !== lowerPat.charCodeAt(i))
+      return false;
+  }
+  return true;
+}
+export function skipCodePoint(src, pos) {
+  const c = src.charCodeAt(pos);
+  if (c >= 55296 && c <= 56319 && pos + 1 < src.length) {
+    const lo = src.charCodeAt(pos + 1);
+    if (lo >= 56320 && lo <= 57343)
+      return pos + 2;
+  }
+  return pos + 1;
+}
+export function wtTag(first, last, len) {
+  return (first ^ last << 3 & 255 ^ len * 17 & 255) & 255;
+}
+export function lookupWordTransSpan(src, start, end, list) {
+  const len = end - start;
+  for (let i = 0;i < list.length; i++) {
+    const wt = list[i];
+    const w = wt.word;
+    if (w.length !== len)
+      continue;
+    let eq = true;
+    for (let j = 0;j < len; j++) {
+      if (src.charCodeAt(start + j) !== w.charCodeAt(j)) {
+        eq = false;
+        break;
+      }
+    }
+    if (eq)
+      return wt;
+  }
+  return;
+}

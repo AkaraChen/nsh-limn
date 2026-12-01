@@ -1,0 +1,4 @@
+../bench/corpus/500.rs: 4010 tokens  min 66.0 µs  median 68.4 µs  p95 119.8 µs (n=2000, incl. copy into wasm memory)
+../bench/corpus/5000.rs: 38219 tokens  min 810.1 µs  median 866.4 µs  p95 1242.4 µs (n=200, incl. copy into wasm memory)
+../bench/corpus/500.ts: 4202 tokens  min 63.9 µs  median 65.5 µs  p95 121.4 µs (n=2000, incl. copy into wasm memory)
+../bench/corpus/5000.ts: 42621 tokens  min 879.1 µs  median 925.7 µs  p95 1331.8 µs (n=200, incl. copy into wasm memory)
